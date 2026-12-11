@@ -1,0 +1,275 @@
+#include "display_ui.h"
+#include "watchdog.h"
+
+// La configuración del panel se inyecta desde tft_setup.h ANTES de
+// incluir TFT_eSPI. Eso define USER_SETUP_LOADED y evita que la
+// librería use su propio User_Setup.h: no hay que copiar nada a la
+// carpeta de la librería ni pisar la config de otros proyectos.
+#include "tft_setup.h"
+#include <TFT_eSPI.h>
+
+// ============================================================
+//  DISPLAY_UI.CPP
+// ============================================================
+
+static TFT_eSPI s_tft;
+
+
+// ------------------------------------------------------------
+bool DisplayUI::begin(bool enabled) {
+    _enabled = enabled;
+
+    pinMode(TFT_BL, OUTPUT);
+    digitalWrite(TFT_BL, enabled ? HIGH : LOW);
+
+    if (!enabled) {
+        Serial.println("[PANT] Pantalla deshabilitada por configuracion.");
+        return true;
+    }
+
+    Serial.println("[PANT] Iniciando pantalla...");
+    s_tft.init();
+    s_tft.setRotation(0);
+    s_tft.fillScreen(COLOR_BLACK);
+    Serial.println("[PANT] Pantalla lista.");
+    return true;
+}
+
+
+void DisplayUI::setBacklight(bool on) {
+    digitalWrite(TFT_BL, (on && _enabled) ? HIGH : LOW);
+}
+
+
+// ------------------------------------------------------------
+//  Cabecera y pie comunes
+// ------------------------------------------------------------
+void DisplayUI::_header(const String &left, const String &right) {
+    s_tft.fillRect(0, 0, SCREEN_WIDTH, 26, COLOR_BLUE);
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_WHITE, COLOR_BLUE);
+    s_tft.drawString(left, 8, 13, 2);
+    s_tft.setTextDatum(MR_DATUM);
+    s_tft.drawString(right, SCREEN_WIDTH - 8, 13, 2);
+}
+
+
+void DisplayUI::_footer(const String &text) {
+    s_tft.fillRect(0, SCREEN_HEIGHT - 22, SCREEN_WIDTH, 22, COLOR_DARKGRAY);
+    s_tft.setTextDatum(MC_DATUM);
+    s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_DARKGRAY);
+    s_tft.drawString(text, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 11, 2);
+}
+
+
+// ------------------------------------------------------------
+//  Splash
+// ------------------------------------------------------------
+void DisplayUI::showSplash(const String &deviceId, const String &fwVersion) {
+    if (!_enabled) return;
+
+    s_tft.fillScreen(COLOR_BLACK);
+
+    s_tft.setTextDatum(MC_DATUM);
+    s_tft.setTextColor(COLOR_CYAN, COLOR_BLACK);
+    s_tft.drawString("ESTACION", SCREEN_WIDTH / 2, 70, 6);
+    s_tft.drawString("EXTERIOR", SCREEN_WIDTH / 2, 112, 4);
+
+    s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_BLACK);
+    s_tft.drawString("v" + fwVersion, SCREEN_WIDTH / 2, 160, 2);
+    s_tft.drawString(deviceId, SCREEN_WIDTH / 2, 186, 2);
+}
+
+
+// ------------------------------------------------------------
+//  Pantalla principal de lecturas
+//
+//  Layout 240x240:
+//    0..26    cabecera (ID + WiFi)
+//    30..110  bloque de ambiente (temp grande + humedad)
+//    118..200 bloque de luz (lux + compuesta + infrarroja)
+//    218..240 pie (próximo envío)
+// ------------------------------------------------------------
+void DisplayUI::showReading(const SensorReading &r,
+                            const Diag &d,
+                            bool wifiOk,
+                            const String &lastUpload,
+                            uint32_t nextUploadInS) {
+    if (!_enabled) return;
+    watchdog_kick();
+
+    s_tft.fillScreen(COLOR_BLACK);
+
+    // --- Cabecera ---
+    String right;
+    if (wifiOk) right = String("WiFi ") + String(d.rssi);
+    else        right = "Sin WiFi";
+    _header(d.fwVersion + " · " + String(d.bootTotal), right);
+
+    // --- Ambiente exterior ---
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_CYAN, COLOR_BLACK);
+    s_tft.drawString("AMBIENTE", 10, 42, 2);
+
+    // Temperatura — número grande
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_WHITE, COLOR_BLACK);
+    s_tft.drawString(String(r.temperature, 1) + " C", 10, 82, 6);
+
+    // Humedad
+    s_tft.setTextDatum(MR_DATUM);
+    s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_BLACK);
+    s_tft.drawString(String(r.humidity, 0) + " %", 232, 82, 4);
+
+    // --- Separador ---
+    s_tft.drawFastHLine(10, 118, SCREEN_WIDTH - 20, COLOR_DARKGRAY);
+
+    // --- Luz ---
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_YELLOW, COLOR_BLACK);
+    s_tft.drawString("LUZ", 10, 138, 2);
+
+    s_tft.setTextDatum(MR_DATUM);
+    s_tft.setTextColor(COLOR_YELLOW, COLOR_BLACK);
+    s_tft.drawString(String(r.lux) + " lx", 232, 134, 4);
+
+    // Los dos canales del TSL2561 (energía recibida por las plantas)
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_BLACK);
+    s_tft.drawString("compuesta " + String(r.full), 10, 168, 2);
+    s_tft.drawString("infrarroja " + String(r.ir), 130, 168, 2);
+
+    if (r.saturated) {
+        s_tft.setTextColor(COLOR_RED, COLOR_BLACK);
+        s_tft.drawString("SENSOR SATURADO", 10, 192, 2);
+    }
+
+    // --- Pie ---
+    String foot;
+    if (nextUploadInS == 0) {
+        foot = "Enviando...";
+    } else if (nextUploadInS >= 60) {
+        foot = "Proximo envio en " + String(nextUploadInS / 60) + " min";
+    } else {
+        foot = "Proximo envio en " + String(nextUploadInS) + " s";
+    }
+    _footer(foot);
+}
+
+
+// ------------------------------------------------------------
+//  Diagnóstico
+// ------------------------------------------------------------
+void DisplayUI::showDiagnostics(const Diag &d, const String &ip, int32_t rssi) {
+    if (!_enabled) return;
+    watchdog_kick();
+
+    s_tft.fillScreen(COLOR_BLACK);
+    _header("DIAGNOSTICO", "v" + d.fwVersion);
+
+    int y = 36;
+    auto line = [&](const char* k, const String &v, uint16_t col) {
+        s_tft.setTextDatum(ML_DATUM);
+        s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_BLACK);
+        s_tft.drawString(k, 10, y, 2);
+        s_tft.setTextDatum(MR_DATUM);
+        s_tft.setTextColor(col, COLOR_BLACK);
+        s_tft.drawString(v, 232, y, 2);
+        y += 21;
+    };
+
+    line("Uptime",  String(d.uptimeS / 3600) + "h " + String((d.uptimeS / 60) % 60) + "m", COLOR_WHITE);
+    line("Reset",   String(resetReasonText(d.resetReason)),
+         (d.resetReason == 1 || d.resetReason == 9) ? COLOR_RED : COLOR_GREEN);
+    line("Boots",   String(d.bootTotal), COLOR_WHITE);
+    line("Cortes luz", String(d.powerOn), COLOR_RED);
+    line("Brownout",   String(d.brownout), COLOR_RED);
+    line("Cuelgues",   String(d.crashPanic + d.wdtReset),
+         (d.crashPanic + d.wdtReset) > 0 ? COLOR_RED : COLOR_GREEN);
+    line("Heap",    String(d.freeHeap / 1024) + " KB", COLOR_WHITE);
+    line("Lecturas", String(d.readOk) + " ok / " + String(d.readFail) + " err",
+         d.readFail > 0 ? COLOR_YELLOW : COLOR_GREEN);
+    line("Envios",  String(d.uploadOk) + " ok / " + String(d.uploadFail) + " err",
+         d.uploadFail > 0 ? COLOR_YELLOW : COLOR_GREEN);
+    line("WiFi",    String(rssi) + " dBm", COLOR_WHITE);
+    line("IP",      ip, COLOR_WHITE);
+
+    _footer("Mantener BOOT 3s: portal de config");
+}
+
+
+// ------------------------------------------------------------
+//  Portal abierto
+//
+//  Muestra DOS cosas a la vez, a propósito:
+//    · los datos de la red para poder configurar
+//    · las lecturas en vivo para poder VERIFICAR la estación
+//
+//  Una pantalla que solo diga "portal abierto" no sirve para
+//  comprobar que los sensores funcionan.
+// ------------------------------------------------------------
+void DisplayUI::showPortal(const String &apSsid, const String &apIp,
+                           const SensorReading &r, bool hasReading,
+                           const Diag &d, uint32_t nextInS) {
+    if (!_enabled) return;
+    watchdog_kick();
+
+    s_tft.fillScreen(COLOR_BLACK);
+    _header("CONFIGURACION", "PORTAL");
+
+    // --- Datos de conexion ---
+    s_tft.setTextDatum(MC_DATUM);
+    s_tft.setTextColor(COLOR_YELLOW, COLOR_BLACK);
+    s_tft.drawString("Red: " + apSsid, SCREEN_WIDTH / 2, 38, 2);
+
+    s_tft.setTextColor(COLOR_CYAN, COLOR_BLACK);
+    s_tft.drawString("http://" + apIp + "/", SCREEN_WIDTH / 2, 56, 2);
+
+    s_tft.drawFastHLine(10, 68, SCREEN_WIDTH - 20, COLOR_DARKGRAY);
+
+    // --- Lecturas en vivo ---
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_BLACK);
+    s_tft.drawString("LECTURAS EN VIVO", 10, 78, 2);
+
+    // Ambiente
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_CYAN, COLOR_BLACK);
+    s_tft.drawString("AMB", 10, 102, 2);
+
+    s_tft.setTextDatum(MR_DATUM);
+    s_tft.setTextColor(COLOR_WHITE, COLOR_BLACK);
+    s_tft.drawString(String(r.temperature, 1) + "C", 172, 102, 2);
+
+    s_tft.setTextDatum(MR_DATUM);
+    s_tft.setTextColor(COLOR_LIGHTGRAY, COLOR_BLACK);
+    s_tft.drawString(String(r.humidity, 0) + "%", 232, 102, 2);
+
+    // Luz
+    s_tft.drawFastHLine(10, 122, SCREEN_WIDTH - 20, COLOR_DARKGRAY);
+
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_YELLOW, COLOR_BLACK);
+    s_tft.drawString("LUZ", 10, 142, 2);
+
+    s_tft.setTextDatum(MR_DATUM);
+    s_tft.setTextColor(COLOR_YELLOW, COLOR_BLACK);
+    s_tft.drawString(String(r.lux) + " lx", 232, 138, 4);
+
+    s_tft.setTextDatum(ML_DATUM);
+    s_tft.setTextColor(COLOR_DARKGRAY, COLOR_BLACK);
+    s_tft.drawString("comp " + String(r.full) + "  ir " + String(r.ir), 10, 172, 2);
+
+    // --- Cierre del portal ---
+    s_tft.setTextDatum(MR_DATUM);
+    s_tft.setTextColor(COLOR_DARKGRAY, COLOR_BLACK);
+    s_tft.drawString("cerrar: /close", 232, 196, 2);
+
+    // --- Pie ---
+    String foot;
+    if (!hasReading)        foot = "Muestreando...";
+    else if (nextInS == 0)  foot = "Leyendo ahora...";
+    else if (nextInS >= 60) foot = "Proxima lectura en " + String(nextInS / 60) + " min";
+    else                    foot = "Proxima lectura en " + String(nextInS) + " s";
+    _footer(foot);
+}

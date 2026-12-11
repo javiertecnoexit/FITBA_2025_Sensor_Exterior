@@ -1,0 +1,16 @@
+# Artefactos de compilación de Arduino
+build/
+*.bin
+*.elf
+*.map
+*.merged.bin
+
+# Sistema / IDE
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
