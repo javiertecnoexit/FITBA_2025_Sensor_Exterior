@@ -137,7 +137,7 @@
 //  valores de fábrica" desde el portal. Luego manda NVS.
 // ------------------------------------------------------------
 #define DEFAULT_DEVICE_ID     "exterior_01"
-#define DEFAULT_API_URL       "https://fitba-dashboard.hltk7s.easypanel.host/api_recibir.php"
+#define DEFAULT_API_URL       "https://sensor.displaysur.online/api_recibir.php"
 #define DEFAULT_API_KEY       "tu_api_key_secreta"
 #define DEFAULT_INTERVAL_S    600      // 10 minutos
 #define DEFAULT_WIFI_SSID     ""
