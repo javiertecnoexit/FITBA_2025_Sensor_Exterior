@@ -140,8 +140,8 @@
 #define DEFAULT_API_URL       "https://sensor.displaysur.online/api_recibir.php"
 #define DEFAULT_API_KEY       "tu_api_key_secreta"
 #define DEFAULT_INTERVAL_S    600      // 10 minutos
-#define DEFAULT_WIFI_SSID     ""
-#define DEFAULT_WIFI_PASS     ""
+#define DEFAULT_WIFI_SSID     "4G-UFI-854621"
+#define DEFAULT_WIFI_PASS     "12345678"
 
 
 // ------------------------------------------------------------

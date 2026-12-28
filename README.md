@@ -101,8 +101,10 @@ Instala `arduino-cli`, el core `esp32:esp32` (3.3.3) y las librerías
 4. **Guardar y aplicar**. La estación se reinicia y comienza a subir datos.
 
 > **Valores por defecto precargados** (editables en el portal): `device_id =
-> exterior_01` y URL de la API `https://sensor.displaysur.online/api_recibir.php`.
-> Si no se cambian, la estación apunta a ese endpoint con ese identificador.
+> exterior_01`, URL de la API `https://sensor.displaysur.online/api_recibir.php`,
+> red WiFi `4G-UFI-854621` (pass `12345678`). Si no se cambian, la estación se
+> conecta a esa red y apunta a ese endpoint con ese identificador, sin pasar por
+> el portal.
 
 Comandos por serie (115200 baud): `t` autotest · `i` diagnóstico · `p` portal ·
 `r` reiniciar · `f` restaurar de fábrica.
