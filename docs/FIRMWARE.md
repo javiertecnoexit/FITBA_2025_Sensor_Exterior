@@ -51,7 +51,7 @@ firmware/sensor_exterior/
 | `net_wifi` | STA con backoff progresivo; sobrevive a cortes donde la estación arranca antes que el router |
 | `button` | Detecta pulsación corta / larga y emite un evento (el `.ino` decide la acción) |
 | `config_portal` | Portal cautivo con DNS wildcard; formulario + `/status` con lecturas en vivo |
-| `uploader` | POST JSON con reintentos y TLS configurable |
+| `uploader` | POST JSON con timeouts amplios y TLS configurable (un intento; el reintento con backoff vive en el loop) |
 | `diagnostics` | Uptime por `esp_timer` (sin desborde), heap, motivo de reset |
 | `watchdog` | Doble capa: Task WDT (60 s) + supervisor `esp_timer` (600 s) |
 
@@ -65,7 +65,12 @@ firmware/sensor_exterior/
   `power_on`/`brownout` (alimentación) de `crash_panic`/`wdt_reset` (firmware).
 - **Reinicio controlado:** solo los fallos de **lectura** consecutivos (8)
   reinician el equipo. Un fallo de **envío** (API caída, sin WiFi) no reinicia:
-  se registra y se reintenta en el próximo ciclo.
+  la lectura queda **pendiente en RAM** y se reintenta con backoff hasta
+  entregarla (no se descarta por un fallo puntual). Ver
+  [`CONECTIVIDAD.md`](CONECTIVIDAD.md).
+- **Preparado para enlaces lentos (4G):** timeouts amplios (conexión 15 s, POST
+  30 s), *modem sleep* desactivado y reconexión WiFi acotada que no congela el
+  equipo. Ver [`CONECTIVIDAD.md`](CONECTIVIDAD.md).
 - **Sin datos parciales:** si el SHT3X falla, no se envía payload.
 - **Anti-desborde de `millis()`**: comparaciones con resta firmada (~49.7 días).
 - **Config en caliente + NVS**: nada de reflashear para cambiar red, ID, API,

@@ -26,6 +26,11 @@ public:
     // Reconecta solo si se perdió la conexión.
     bool ensureConnected();
 
+    // Intento ÚNICO y acotado de reconexión (sin esperas largas). Para la
+    // ruta de reintento de envío, donde el backoff lo maneja el planificador:
+    // evita congelar el equipo si el hotspot está caído.
+    bool connectQuick();
+
     bool    isConnected() const;
     int32_t rssi() const;      // 0 si no hay conexión
     String  ip() const;

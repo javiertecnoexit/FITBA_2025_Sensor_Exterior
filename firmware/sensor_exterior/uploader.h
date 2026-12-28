@@ -26,8 +26,10 @@ enum UploadResult {
 
 class Uploader {
 public:
-    // Envia una lectura con reintentos y espera progresiva.
-    // Retorna true si algún intento fue aceptado por el servidor.
+    // Realiza UN intento de envío de la lectura, con timeouts amplios
+    // aptos para enlaces lentos (p. ej. 4G). Devuelve true si el servidor
+    // respondió 200. La política de reintentos y backoff vive en el loop
+    // principal, que conserva la lectura pendiente hasta entregarla.
     bool upload(const Settings &s,
                 const SensorReading &reading,
                 const Diag &diag);

@@ -52,7 +52,8 @@ FITBA_2025_Sensor_Exterior/
 │   ├── API.md                contrato del payload (para el equipo de API)
 │   ├── BASE_DE_DATOS.md      esquema y extensión (para el equipo de BD)
 │   ├── FRONTEND.md           requerimientos del dashboard (para frontend)
-│   └── SENSORES.md           sensores e interpretación energética de la luz
+│   ├── SENSORES.md           sensores e interpretación energética de la luz
+│   └── CONECTIVIDAD.md       subida de datos por 4G / enlaces lentos
 ├── ejemplos/
 │   ├── payload_completo.json ejemplo del JSON que envía la estación
 │   ├── payload_minimo.json   mínimo aceptable por la API
@@ -120,6 +121,7 @@ Comandos por serie (115200 baud): `t` autotest · `i` diagnóstico · `p` portal
 | Trabajo en la **API** | [`docs/API.md`](docs/API.md) |
 | Trabajo en el **frontend / dashboard** | [`docs/FRONTEND.md`](docs/FRONTEND.md) |
 | Quiero entender los **sensores y la energía** | [`docs/SENSORES.md`](docs/SENSORES.md) |
+| La estación sube datos por **4G** / enlace lento | [`docs/CONECTIVIDAD.md`](docs/CONECTIVIDAD.md) |
 
 ---
 

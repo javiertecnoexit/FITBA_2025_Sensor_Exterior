@@ -59,6 +59,8 @@ void handlePortalResult();
 void handleButton();
 void handleSerial();
 void runCycle();
+void servicePendingUpload();
+void scheduleUploadRetry();
 void refreshScreen();
 void handleError(const char* msg);
 void printHelp();
@@ -94,11 +96,21 @@ enum SysState {
 SysState state = STATE_STARTING;
 
 unsigned long lastScreenMs  = 0;
-unsigned long nextUploadAt  = 0;    // millis() del próximo ciclo
+unsigned long nextUploadAt  = 0;    // millis() del próximo ciclo de LECTURA
 bool          hasReading    = false;
 SensorReading lastReading;
 Diag          lastDiag;
 String        lastUploadText = "-";
+
+// --- Envío pendiente (en RAM) ---
+// Se conserva la última lectura no entregada y se reintenta con backoff
+// hasta que el servidor la acepte. Si llega una lectura nueva, reemplaza
+// a la pendiente (sin búfer de varias: se entrega la más reciente cuando
+// el enlace lo permite). Así un fallo puntual de 4G no pierde el dato.
+bool          hasPending      = false;
+SensorReading pendingReading;
+unsigned long nextRetryAt     = 0;              // millis() del próximo reintento
+uint32_t      uploadBackoffMs = UPLOAD_RETRY_MIN_MS;
 
 // Errores consecutivos de LECTURA, para reinicio controlado.
 //
@@ -207,13 +219,19 @@ void loop() {
         handlePortalResult();
     }
 
-    // --- Ciclo de lectura y envío: corre SIEMPRE ---
+    // --- Ciclo de lectura: corre SIEMPRE ---
     // Comparación con resta firmada: millis() se desborda a los
     // ~49.7 días y un ">=" directo dejaría de disparar el ciclo.
     if ((long)(now - nextUploadAt) >= 0) {
         runCycle();
         nextUploadAt = millis() + settings.intervalS * 1000UL;
     }
+
+    // --- Reintento del envío pendiente (desacoplado de la lectura) ---
+    // Se encarga él mismo de si ya toca reintentar (nextRetryAt). Así el
+    // dato pendiente se entrega en cuanto haya red, sin esperar al próximo
+    // ciclo de medición.
+    servicePendingUpload();
 
     // --- Pantalla (cada 5 s) ---
     if (now - lastScreenMs >= 5000) {
@@ -226,7 +244,7 @@ void loop() {
 
 
 // ============================================================
-//  runCycle() — un ciclo completo de lectura y envío
+//  runCycle() — ciclo de LECTURA (el envío se gestiona aparte)
 // ============================================================
 void runCycle() {
     Serial.println();
@@ -252,31 +270,88 @@ void runCycle() {
 
     printReading(r);
 
-    // 2. Enviar. Si falla, NO es un error de la estación: se registra y
-    // se reintenta en el próximo ciclo sin reiniciar el equipo.
+    // 2. Marcar la lectura como PENDIENTE de envío. Si había una sin
+    //    entregar, esta nueva la reemplaza (sin búfer: se entrega la más
+    //    reciente en cuanto el enlace lo permita).
+    pendingReading  = r;
+    hasPending      = true;
+    uploadBackoffMs = UPLOAD_RETRY_MIN_MS;
+    nextRetryAt     = millis();
+
+    // 3. Intentar enviarla ya. Si falla, servicePendingUpload() seguirá
+    //    reintentando en paralelo al ciclo de lectura.
+    servicePendingUpload();
+    watchdog_kick();
+    refreshScreen();
+}
+
+
+// ============================================================
+//  servicePendingUpload() — intenta entregar la lectura pendiente
+//
+//  Se llama en cada iteración del loop; ella misma decide si ya toca
+//  reintentar (nextRetryAt). El reintento queda DESACOPLADO del ciclo de
+//  lectura: aunque el 4G tarde en volver, el dato se entrega en cuanto
+//  haya red, sin esperar al próximo ciclo de medición.
+// ============================================================
+void servicePendingUpload() {
+    if (!hasPending) return;
+
+    unsigned long now = millis();
+    if ((long)(now - nextRetryAt) < 0) return;   // aún no toca reintentar
+
     diag.capture(lastDiag, counters, net.rssi(), net.ip());
 
-    if (!net.ensureConnected()) {
+    // Enlace: intento rápido y acotado (sin bloquear varios minutos si el
+    // hotspot está caído). Si no hay red, se reintenta luego con backoff.
+    if (!net.isConnected() && !net.connectQuick()) {
         counters.uploadFail++;
         lastUploadText = "Sin WiFi";
-        Serial.println("[CICLO] Sin WiFi: no se puede enviar. La medicion es valida igual.");
-    } else if (uploader.upload(settings, r, lastDiag)) {
+        Serial.println("[ENVIO] Sin WiFi: no se puede enviar. Se reintenta luego.");
+        scheduleUploadRetry();
+        store.saveCounters(counters);
+        refreshScreen();
+        return;
+    }
+
+    Serial.println("[ENVIO] Enviando lectura pendiente...");
+    if (uploader.upload(settings, pendingReading, lastDiag)) {
         counters.uploadOk++;
         lastUploadText = "OK";
-        Serial.println("[CICLO] Envio correcto.");
+        hasPending      = false;
+        uploadBackoffMs = UPLOAD_RETRY_MIN_MS;
+        Serial.println("[ENVIO] Lectura entregada.");
     } else {
         counters.uploadFail++;
         lastUploadText = uploader.lastResultText();
-        Serial.printf("[CICLO] Envio fallido (%s). No es critico: la estacion sigue midiendo.\n",
+        Serial.printf("[ENVIO] Fallo (%s). Se reintenta con backoff.\n",
                       lastUploadText.c_str());
+        scheduleUploadRetry();
     }
 
     store.saveCounters(counters);
-    watchdog_kick();
-
-    Serial.printf("[CICLO] Fin. Estado del envio: %s\n", lastUploadText.c_str());
-
     refreshScreen();
+}
+
+
+// ============================================================
+//  scheduleUploadRetry() — programa el próximo reintento con backoff
+//
+//  Backoff exponencial con tope (15 s → 30 s → 60 s → … → 5 min) y algo
+//  de aleatoriedad (±20 %) para no sincronizar reintentos.
+// ============================================================
+void scheduleUploadRetry() {
+    uint32_t jitter = uploadBackoffMs / 5;
+    long delta = (long)random(2 * jitter + 1) - (long)jitter;
+
+    unsigned long waitMs = (unsigned long)((long)uploadBackoffMs + delta);
+    nextRetryAt = millis() + waitMs;
+
+    Serial.printf("[ENVIO] Proximo reintento en %lu s.\n", waitMs / 1000);
+
+    // Backoff exponencial con tope
+    uploadBackoffMs *= 2;
+    if (uploadBackoffMs > UPLOAD_RETRY_MAX_MS) uploadBackoffMs = UPLOAD_RETRY_MAX_MS;
 }
 
 

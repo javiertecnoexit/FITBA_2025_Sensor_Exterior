@@ -165,15 +165,19 @@ La API debe calcular deltas entre lecturas para poblar eventos.
 ## 5. Respuesta del servidor y reintentos
 
 - Solo **`200`** = éxito. Cualquier otro código, timeout o error de red = fallo.
-- **Reintentos:** hasta 3, con espera **5 s / 15 s**. Timeout por petición **10 s**,
-  conexión **5 s**. Tras el 3er fallo se **descarta** y pasa al siguiente ciclo
-  (no acumula cola).
-
-### Idempotencia (obligatoria)
-
-Un mismo registro puede llegar más de una vez. La API debe tolerarlo. Estrategia
-recomendada sin tocar firmware: **deduplicación tolerante** descartando inserciones
-cuyo `(device_id, timestamp/uptime_s, boot_count)` sea idéntico al último guardado.
+- **Timeouts amplios** (aptos para enlaces lentos como 4G): conexión **15 s**,
+  POST **30 s**.
+- **Reintento persistente:** si un envío falla, el firmware **conserva la lectura
+  como pendiente** y la reintenta con **backoff exponencial** (15 s → 30 s → 60 s
+  → … → **5 min** de tope, con ±20 % de aleatoriedad) **hasta que el servidor
+  acepte**. El dato **no se descarta** por un fallo puntual de red.
+- **Sin cola de varias lecturas:** si llega una lectura nueva mientras hay una
+  pendiente, la nueva reemplaza a la anterior (se entrega la más reciente). El
+  array `sensor_readings` lleva normalmente **un** elemento.
+- **Idempotencia:** un mismo registro puede llegar más de una vez (p. ej. si el
+  servidor aceptó pero la respuesta se perdió). La API debe tolerarlo. Estrategia
+  recomendada sin tocar firmware: **deduplicación tolerante** por
+  `(device_id, timestamp/uptime_s, boot_count)`.
 
 ---
 

@@ -18,6 +18,8 @@ void NetWifi::begin(const Settings &s) {
     WiFi.persistent(false);      // no escribir credenciales en la flash del SDK
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false); // lo manejamos nosotros, con backoff
+    WiFi.setSleep(false);        // sin modem sleep: menos latencia y menos paquetes perdidos
+                                 // (equipo alimentado por red; el ahorro no aporta nada)
 }
 
 
@@ -111,4 +113,39 @@ bool NetWifi::ensureConnected() {
         _reconnects++;
     }
     return connect();
+}
+
+
+// ------------------------------------------------------------
+//  connectQuick() — intento único y acotado, sin esperas largas
+//
+//  Se usa en la ruta de reintento de envío: si el hotspot está caído,
+//  NO se bloquea el equipo varios minutos. Se intenta una vez (con
+//  timeout corto) y se vuelve; el siguiente reintento lo decide el
+//  planificador de envíos (backoff).
+// ------------------------------------------------------------
+bool NetWifi::connectQuick() {
+    if (isConnected()) return true;
+    if (_ssid.length() == 0) return false;
+
+    watchdog_kick();
+    WiFi.disconnect(true);
+    delay(100);
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(_ssid.c_str(), _pass.c_str());
+
+    uint32_t start = millis();
+    while (millis() - start < WIFI_CONNECT_QUICK_MS) {
+        watchdog_kick();
+        if (WiFi.status() == WL_CONNECTED) {
+            Serial.printf("[WIFI] Conectado. IP: %s  RSSI: %d dBm\n",
+                          WiFi.localIP().toString().c_str(), WiFi.RSSI());
+            _wasConnected = true;
+            return true;
+        }
+        delay(250);
+    }
+
+    Serial.println("[WIFI] Sin conexion en el intento rapido.");
+    return false;
 }

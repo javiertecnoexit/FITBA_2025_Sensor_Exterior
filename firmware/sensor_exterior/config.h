@@ -120,14 +120,26 @@
 
 // ------------------------------------------------------------
 //  Tiempos de red y límites de reintentos
-//  (contrato de la API: 3 intentos, timeout 10 s por POST)
+//
+//  Afinado para enlaces lentos e intermitentes (p. ej. salida a
+//  Internet mediante un dispositivo 4G). Resolver DNS + abrir TCP +
+//  el handshake TLS puede tardar varios segundos, así que los
+//  timeouts son amplios a propósito.
 // ------------------------------------------------------------
-#define API_TIMEOUT_MS         10000   // timeout de cada POST a la API
+#define API_CONNECT_TIMEOUT_MS 15000   // DNS + TCP + inicio de TLS
+#define API_TIMEOUT_MS         30000   // timeout total de cada POST
 #define MAX_SENSOR_RETRIES      3
-#define MAX_UPLOAD_RETRIES      3
 #define MAX_CONSECUTIVE_ERRORS  8    // errores seguidos => reinicio
-#define WIFI_CONNECT_TIMEOUT_MS 20000
+#define WIFI_CONNECT_TIMEOUT_MS 25000  // espera por intento al asociar (arranque)
+#define WIFI_CONNECT_QUICK_MS    8000  // intento único y acotado (ruta de reintento)
 #define WIFI_MAX_ATTEMPTS       4
+
+// Reintento persistente del envío de una lectura pendiente (en RAM).
+// Se reintenta hasta que el servidor acepta, con backoff exponencial y
+// tope. Así, al recuperarse el enlace, el dato pendiente se entrega sin
+// esperar al próximo ciclo de lectura.
+#define UPLOAD_RETRY_MIN_MS     15000UL   // primer reintento (15 s)
+#define UPLOAD_RETRY_MAX_MS     300000UL  // tope del backoff (5 min)
 
 
 // ------------------------------------------------------------

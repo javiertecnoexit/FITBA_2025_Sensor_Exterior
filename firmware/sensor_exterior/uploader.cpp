@@ -11,8 +11,8 @@
 //  UPLOADER.CPP
 // ============================================================
 
-// Esperas entre reintentos (ms): 5 s, 15 s, 30 s
-static const uint32_t RETRY_DELAY_MS[] = { 5000, 15000, 30000 };
+// La política de reintentos vive en el loop principal, que conserva la
+// lectura pendiente y la reintenta con backoff. Acá se hace UN intento.
 
 
 const char* Uploader::lastResultText() const {
@@ -27,12 +27,17 @@ const char* Uploader::lastResultText() const {
 
 
 // ------------------------------------------------------------
-//  upload()
+//  upload() — un único intento de envío
+//
+//  Devuelve true solo si el servidor aceptó (HTTP 200). Si falla,
+//  el llamador (loop principal) conserva la lectura como pendiente y
+//  la reintenta más tarde con backoff: así no se pierde el dato
+//  aunque el enlace esté caído un buen rato.
 // ------------------------------------------------------------
 bool Uploader::upload(const Settings &s,
                       const SensorReading &reading,
                       const Diag &diag) {
-    _lastAttempts = 0;
+    _lastAttempts = 1;
 
     if (s.apiUrl.length() == 0) {
         _lastResult = UPLOAD_FAIL_NOT_CONFIGURED;
@@ -40,45 +45,26 @@ bool Uploader::upload(const Settings &s,
         return false;
     }
 
-    for (uint8_t attempt = 1; attempt <= MAX_UPLOAD_RETRIES; attempt++) {
-        _lastAttempts = attempt;
-        watchdog_kick();
+    watchdog_kick();
 
-        Serial.printf("[UPLOAD] Intento %u/%u...\n", attempt, MAX_UPLOAD_RETRIES);
+    UploadResult res = _sendOnce(s, reading, diag);
+    _lastResult = res;
 
-        UploadResult res = _sendOnce(s, reading, diag);
-
-        if (res == UPLOAD_OK) {
-            _lastResult = UPLOAD_OK;
-            Serial.printf("[UPLOAD] Exito en intento %u.\n", attempt);
-            return true;
-        }
-
-        _lastResult = res;
-        switch (res) {
-            case UPLOAD_FAIL_HTTP:
-                Serial.printf("[UPLOAD] El servidor respondio con error HTTP %d.\n",
-                              _lastHttpCode);
-                break;
-            case UPLOAD_FAIL_TIMEOUT:
-                Serial.println("[UPLOAD] Timeout o error de red.");
-                break;
-            default:
-                break;
-        }
-
-        if (attempt < MAX_UPLOAD_RETRIES) {
-            uint32_t wait = RETRY_DELAY_MS[attempt - 1];
-            Serial.printf("[UPLOAD] Esperando %lu s antes del proximo intento...\n",
-                          wait / 1000);
-            for (uint32_t t = 0; t < wait; t += 1000) {
-                watchdog_kick();
-                delay(1000);
-            }
-        }
+    if (res == UPLOAD_OK) {
+        return true;
     }
 
-    Serial.println("[UPLOAD] Fallaron todos los intentos.");
+    switch (res) {
+        case UPLOAD_FAIL_HTTP:
+            Serial.printf("[UPLOAD] El servidor respondio con error HTTP %d.\n",
+                          _lastHttpCode);
+            break;
+        case UPLOAD_FAIL_TIMEOUT:
+            Serial.println("[UPLOAD] Timeout o error de red.");
+            break;
+        default:
+            break;
+    }
     return false;
 }
 
@@ -90,9 +76,10 @@ UploadResult Uploader::_sendOnce(const Settings &s,
                                  const SensorReading &r,
                                  const Diag &d) {
     HTTPClient http;
-    http.setConnectTimeout(5000);
+    http.setConnectTimeout(API_CONNECT_TIMEOUT_MS);   // amplio: apto para 4G
     http.setTimeout(API_TIMEOUT_MS);
     http.setReuse(false);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);  // tolera redirecciones
 
     // TLS: con API_ROOT_CA se valida el certificado del servidor;
     // sin él, HTTPClient usa setInsecure() (cifrado sin validar).
