@@ -68,10 +68,14 @@ Ahora:
 ### 2.4 Reconexión WiFi acotada
 
 `connectQuick()` intenta reconectar al hotspot **una sola vez y con timeout corto
-(8 s)**, sin las esperas largas del arranque. Así, si el hotspot está caído, el
-equipo **no se congela varios minutos**; simplemente reintenta más tarde según el
-backoff del envío. (En el arranque sí se usa la conexión completa con sus
-reintentos, donde bloquear es aceptable.)
+(8 s)**, sin las esperas largas. Así, si el hotspot está caído, el equipo **no se
+congela varios minutos**; simplemente reintenta más tarde según el backoff del
+envío.
+
+**También en el arranque** se usa esta conexión rápida y acotada (8 s). Si el
+WiFi por defecto no está disponible al encender, la estación **empieza a medir
+enseguida**, responde al botón y al puerto serie, y reintenta el WiFi en segundo
+plano. Antes podía bloquear hasta ~2,5 min en el arranque.
 
 ---
 

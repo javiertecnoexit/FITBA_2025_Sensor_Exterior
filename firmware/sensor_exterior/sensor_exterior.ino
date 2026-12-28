@@ -180,7 +180,13 @@ void setup() {
         openPortal();
     } else {
         net.begin(settings);
-        net.connect();
+        // Conexión RÁPIDA y acotada en el arranque: si el hotspot no está
+        // disponible, NO se bloquea el arranque varios minutos. La estación
+        // empieza a medir enseguida y servicePendingUpload() reintenta el
+        // WiFi en segundo plano hasta lograrlo.
+        if (!net.connectQuick()) {
+            Serial.println("[BOOT] Sin WiFi al arrancar. Se reintenta en segundo plano.");
+        }
     }
 
     // El primer ciclo corre SIEMPRE, haya o no WiFi y esté o no el

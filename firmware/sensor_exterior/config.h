@@ -150,7 +150,7 @@
 // ------------------------------------------------------------
 #define DEFAULT_DEVICE_ID     "exterior_01"
 #define DEFAULT_API_URL       "https://sensor.displaysur.online/api_recibir.php"
-#define DEFAULT_API_KEY       "tu_api_key_secreta"
+#define DEFAULT_API_KEY       "DaBvCe5X5o64JbJvQRjkWthJA3ufAmxwAYLhc5mQ"
 #define DEFAULT_INTERVAL_S    600      // 10 minutos
 #define DEFAULT_WIFI_SSID     "4G-UFI-854621"
 #define DEFAULT_WIFI_PASS     "12345678"
